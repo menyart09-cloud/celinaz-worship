@@ -6,6 +6,7 @@ import { getGroupsForRoster } from "@/lib/team-groups";
 import { isoToMdy, todayIso } from "@/lib/dates";
 import { TeamHeader } from "../team-header";
 import { PrintView } from "../../(app)/order-of-service/oos-editor";
+import { PrintButton } from "./print-button";
 
 export const dynamic = "force-dynamic";
 
@@ -26,9 +27,12 @@ export default async function TeamOosPage({ searchParams }: { searchParams: Prom
     return (
       <div>
         <TeamHeader name={session.name} groups={[...groups]} />
-        <Link href="/team/order-of-service" className="mb-3 inline-block text-sm font-bold text-accent-strong">
-          &lsaquo; Back to Order of Service
-        </Link>
+        <div className="no-print mb-3 flex items-center justify-between gap-2">
+          <Link href="/team/order-of-service" className="text-sm font-bold text-accent-strong">
+            &lsaquo; Back to Order of Service
+          </Link>
+          <PrintButton date={date} />
+        </div>
         <div className="rounded-xl border border-border bg-surface p-3">
           <PrintView date={date} items={items} previewing={true} />
         </div>
