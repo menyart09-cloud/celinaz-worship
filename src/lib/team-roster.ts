@@ -13,12 +13,20 @@ export async function upsertRosterByName(name: string, group: TeamGroup): Promis
   return rosterId;
 }
 
-async function findOrCreateRosterId(name: string): Promise<string> {
+// Read-only sibling of findOrCreateRosterId — for looking up whether
+// someone (e.g. the signed-in admin, matched by name) already has a
+// roster row, without creating one just to check.
+export async function findRosterIdByName(name: string): Promise<string | null> {
   const trimmed = name.trim();
   const existing = await db.select().from(soundBoothRoster);
   const match = existing.find((r) => r.name.toLowerCase() === trimmed.toLowerCase());
-  if (match) return match.id;
-  const [row] = await db.insert(soundBoothRoster).values({ name: trimmed }).returning();
+  return match?.id ?? null;
+}
+
+async function findOrCreateRosterId(name: string): Promise<string> {
+  const existingId = await findRosterIdByName(name);
+  if (existingId) return existingId;
+  const [row] = await db.insert(soundBoothRoster).values({ name: name.trim() }).returning();
   return row.id;
 }
 

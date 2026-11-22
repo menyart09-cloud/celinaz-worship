@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
+import { auth } from "@/auth";
 import { db } from "@/db";
 import { praiseTeamAvailability, praiseTeamDates, praiseTeamSingers, type SoundBoothAvailabilityKind, type SoundBoothStatus } from "@/db/schema";
 import { getTeamSession } from "@/lib/sound-booth/team-session";
@@ -46,22 +47,38 @@ export async function setOwnPraiseTeamStatusAction(dateId: string, status: Sound
   revalidatePraiseTeam();
 }
 
-// Same "I can help" / "I'm unavailable" date-level self-report as Sound
-// Booth's availability toggle — always the signed-in person's own row.
-export async function setOwnPraiseTeamAvailabilityAction(dateId: string, kind: SoundBoothAvailabilityKind) {
-  const session = await getTeamSession();
-  if (!session) throw new Error("Not signed in");
+async function upsertAvailability(dateId: string, rosterId: string, kind: SoundBoothAvailabilityKind) {
   const [existing] = await db
     .select()
     .from(praiseTeamAvailability)
-    .where(and(eq(praiseTeamAvailability.dateId, dateId), eq(praiseTeamAvailability.rosterId, session.rosterId)));
+    .where(and(eq(praiseTeamAvailability.dateId, dateId), eq(praiseTeamAvailability.rosterId, rosterId)));
 
   if (existing?.kind === kind) {
     await db.delete(praiseTeamAvailability).where(eq(praiseTeamAvailability.id, existing.id));
   } else if (existing) {
     await db.update(praiseTeamAvailability).set({ kind }).where(eq(praiseTeamAvailability.id, existing.id));
   } else {
-    await db.insert(praiseTeamAvailability).values({ dateId, rosterId: session.rosterId, kind });
+    await db.insert(praiseTeamAvailability).values({ dateId, rosterId, kind });
   }
   revalidatePraiseTeam();
+}
+
+// Same "I can help" / "I'm unavailable" date-level self-report as Sound
+// Booth's availability toggle — always the signed-in person's own row.
+export async function setOwnPraiseTeamAvailabilityAction(dateId: string, kind: SoundBoothAvailabilityKind) {
+  const session = await getTeamSession();
+  if (!session) throw new Error("Not signed in");
+  await upsertAvailability(dateId, session.rosterId, kind);
+}
+
+// Admin-side version of the same toggle — the admin often sings on the
+// praise team too, but signs in with next-auth, not a team PIN, so there's
+// no team session to read a rosterId from. "Self" is instead whichever
+// roster row matches the signed-in admin's own name (created on first use,
+// same as typing a new name into the admin "add singer" picker).
+export async function setMyPraiseTeamAvailabilityAction(dateId: string, kind: SoundBoothAvailabilityKind) {
+  const session = await auth();
+  if (!session?.user?.name) throw new Error("Not signed in");
+  const rosterId = await upsertRosterByName(session.user.name, "praise_team");
+  await upsertAvailability(dateId, rosterId, kind);
 }
