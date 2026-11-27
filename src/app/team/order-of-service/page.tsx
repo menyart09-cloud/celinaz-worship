@@ -31,7 +31,7 @@ export default async function TeamOosPage({ searchParams }: { searchParams: Prom
           <Link href="/team/order-of-service" className="text-sm font-bold text-accent-strong">
             &lsaquo; Back to Order of Service
           </Link>
-          <PrintButton date={date} />
+          <PrintButton date={date} items={items} />
         </div>
         <div className="rounded-xl border border-border bg-surface p-3">
           <PrintView date={date} items={items} previewing={true} />

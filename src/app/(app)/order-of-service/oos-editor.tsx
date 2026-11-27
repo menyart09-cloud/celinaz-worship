@@ -960,7 +960,7 @@ function buildSongEntry(
 // actual Comic Neue font (jsPDF ships standard PDF fonts only; embedding a
 // custom TTF is more than this needs) for a PDF that's generated client-side
 // with no server round-trip — the logo load is the only async step.
-async function buildOrderOfServicePdf(date: string, items: OosItemWithSongs[]): Promise<Blob> {
+export async function buildOrderOfServicePdf(date: string, items: OosItemWithSongs[]): Promise<Blob> {
   const doc = new jsPDF({ unit: "pt", format: "letter" });
   const margin = 36;
   const pageHeight = doc.internal.pageSize.getHeight();
