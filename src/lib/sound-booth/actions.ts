@@ -9,6 +9,7 @@ import {
   soundBoothAssignments,
   soundBoothAvailability,
   soundBoothRoster,
+  praiseTeamDates,
   type SoundBoothPosition,
   type SoundBoothStatus,
   type SoundBoothAvailabilityKind,
@@ -22,8 +23,14 @@ function revalidateSchedule() {
   revalidatePath("/schedule");
   revalidatePath("/schedule/manage");
   revalidatePath("/team/schedule");
+  revalidatePath("/schedule/praise-team");
+  revalidatePath("/team/praise-team");
 }
 
+// A date is shared between the two schedules — adding it on one side adds
+// the bare date on the other too (onConflictDoNothing, so an already-shared
+// date is untouched), but never anything beyond that: no positions, no
+// singers. Each schedule's own picker is still how it fills itself in.
 export async function addSoundBoothDateAction(iso: string) {
   const date = iso.trim();
   const [row] = await db.insert(soundBoothDates).values({ date }).onConflictDoNothing().returning();
@@ -33,6 +40,7 @@ export async function addSoundBoothDateAction(iso: string) {
       await db.insert(soundBoothAssignments).values({ dateId, position }).onConflictDoNothing();
     }
   }
+  await db.insert(praiseTeamDates).values({ date }).onConflictDoNothing();
   revalidateSchedule();
 }
 

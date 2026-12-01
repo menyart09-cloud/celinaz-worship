@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/db";
-import { praiseTeamAvailability, praiseTeamDates, praiseTeamSingers, type SoundBoothAvailabilityKind, type SoundBoothStatus } from "@/db/schema";
+import { praiseTeamAvailability, praiseTeamDates, praiseTeamSingers, soundBoothDates, type SoundBoothAvailabilityKind, type SoundBoothStatus } from "@/db/schema";
 import { getTeamSession } from "@/lib/sound-booth/team-session";
 import { upsertRosterByName } from "@/lib/team-roster";
 
@@ -12,11 +12,18 @@ function revalidatePraiseTeam() {
   revalidatePath("/schedule/praise-team");
   revalidatePath("/schedule/manage");
   revalidatePath("/team/praise-team");
+  revalidatePath("/schedule");
+  revalidatePath("/team/schedule");
 }
 
+// A date is shared between the two schedules — see the matching comment
+// on addSoundBoothDateAction. This side only ever adds the bare date to
+// Sound Booth too, never its three positions; those stay unassigned until
+// the admin fills them in there.
 export async function addPraiseTeamDateAction(iso: string) {
   const date = iso.trim();
   await db.insert(praiseTeamDates).values({ date }).onConflictDoNothing();
+  await db.insert(soundBoothDates).values({ date }).onConflictDoNothing();
   revalidatePraiseTeam();
 }
 
