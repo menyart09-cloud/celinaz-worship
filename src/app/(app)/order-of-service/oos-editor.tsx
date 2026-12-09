@@ -281,7 +281,13 @@ export function OosEditor({
               >
                 <span
                   className={
-                    "absolute top-[1px] h-[14px] w-[14px] rounded-full bg-surface shadow transition-transform " +
+                    // left-0 is load-bearing, not redundant with the translate below: left
+                    // and right are both auto by default, and this button inherits
+                    // text-align: center, so the browser resolves that auto position as
+                    // if centering the knob rather than flush against the left edge —
+                    // pinning left explicitly is what makes the translate distances below
+                    // actually correct instead of overshooting to the right.
+                    "absolute top-[1px] left-0 h-[14px] w-[14px] rounded-full bg-surface shadow transition-transform " +
                     (visibleToTeam ? "translate-x-[15px]" : "translate-x-[1px]")
                   }
                 />
