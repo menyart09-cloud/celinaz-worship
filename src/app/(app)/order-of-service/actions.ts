@@ -256,25 +256,36 @@ export async function pullSongsFromLogAction(date: string) {
         where: inArray(oosItemExcludedSongs.oosItemId, [...grouped.keys()]),
       });
       const excluded = new Set(excludedRows.map((r) => `${r.oosItemId}:${r.songId}`));
+      const worshipItemId = byNormalizedLabel.get("worship")?.id;
 
-      // Checked against the whole run sheet, not just each song's target
-      // item — retagging a song's destination after an earlier pull (or
-      // manually moving it with "Move to…") must not duplicate it onto a
-      // second item; relocating it is what Move to… is for.
-      const placedAnywhere = new Set<string>();
-      for (const item of items) for (const s of item.songs) placedAnywhere.add(s.songId);
+      // Where each song currently sits, if anywhere — not just whether
+      // it's placed at all. Worship is the one place a song can land with
+      // no explicit action taken (it's the fallback for no destination
+      // tag), so a song sitting there still follows its tag once one's
+      // set, same as if that tag had been there for the very first pull.
+      // Anywhere else means it got there on purpose — by hand with Move
+      // to…, or by an earlier pull under that same tag — and this must
+      // never relocate it out from under that.
+      const placedUnder = new Map<string, { itemId: string; linkId: string }>();
+      for (const item of items) for (const s of item.songs) placedUnder.set(s.songId, { itemId: item.id, linkId: s.linkId });
 
-      // Adds whatever's missing rather than replacing the item's songs
-      // outright — a song removed by hand must stay gone even after a
-      // later pull, not get silently re-added alongside some newly-logged
-      // song just because it's still sitting in the service's own log.
+      const nextPosition = new Map(items.map((i) => [i.id, i.songs.length]));
       for (const { item, songs } of grouped.values()) {
-        let position = item.songs.length;
         for (const song of songs) {
           const songId = await upsertSong(song.hymnNumber, song.title);
-          if (placedAnywhere.has(songId) || excluded.has(`${item.id}:${songId}`)) continue;
-          await db.insert(oosItemSongs).values({ oosItemId: item.id, songId, position: position++ });
-          placedAnywhere.add(songId);
+          if (excluded.has(`${item.id}:${songId}`)) continue;
+          const existing = placedUnder.get(songId);
+          const pos = nextPosition.get(item.id) ?? 0;
+
+          if (!existing) {
+            await db.insert(oosItemSongs).values({ oosItemId: item.id, songId, position: pos });
+            nextPosition.set(item.id, pos + 1);
+            placedUnder.set(songId, { itemId: item.id, linkId: "" });
+          } else if (existing.itemId !== item.id && worshipItemId && existing.itemId === worshipItemId) {
+            await db.update(oosItemSongs).set({ oosItemId: item.id, position: pos }).where(eq(oosItemSongs.id, existing.linkId));
+            nextPosition.set(item.id, pos + 1);
+            placedUnder.set(songId, { itemId: item.id, linkId: existing.linkId });
+          }
         }
       }
     }
