@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { isoToMdy, todayIso } from "@/lib/dates";
 import { SongChip } from "../_components/song-chip";
 import { updateServiceAction, setSongDestinationAction, type EditedSong } from "./actions";
@@ -20,6 +20,14 @@ function autoGrow(el: HTMLTextAreaElement | null) {
 // first time it's ever used, before it's been on enough Sundays to make
 // knownHeaders (which only surfaces what's already in rotation). The
 // datalist is just a suggestion list on top of that, not the only options.
+//
+// Uncontrolled on purpose: a browser's native datalist popup filters its
+// suggestions against whatever text is CURRENTLY in the box, so leaving
+// "Worship" sitting there made the popup look like almost the whole list
+// had vanished — it was only ever showing entries containing the word
+// "Worship". Clearing the box on focus (and restoring it on blur if
+// nothing new was typed) is what makes the popup show every known header
+// again, the same full list the old dropdown always showed.
 function DestinationInput({
   linkId,
   title,
@@ -31,18 +39,28 @@ function DestinationInput({
   destination: string | null;
   onCommit: (linkId: string, destination: string) => void;
 }) {
-  const [draft, setDraft] = useState(destination?.trim() || "Worship");
+  const initial = destination?.trim() || "Worship";
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  function handleFocus() {
+    if (inputRef.current) inputRef.current.value = "";
+  }
 
   function commit() {
-    const trimmed = draft.trim();
-    onCommit(linkId, trimmed.toLowerCase() === "worship" ? "" : trimmed);
+    const el = inputRef.current;
+    if (!el) return;
+    const typed = el.value.trim();
+    const finalValue = typed === "" ? initial : typed;
+    el.value = finalValue;
+    if (finalValue !== initial) onCommit(linkId, finalValue.toLowerCase() === "worship" ? "" : finalValue);
   }
 
   return (
     <input
+      ref={inputRef}
       list="known-oos-headers"
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
+      defaultValue={initial}
+      onFocus={handleFocus}
       onBlur={commit}
       onKeyDown={(e) => {
         if (e.key === "Enter") {
