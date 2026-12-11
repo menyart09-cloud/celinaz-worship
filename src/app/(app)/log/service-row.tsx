@@ -16,7 +16,48 @@ function autoGrow(el: HTMLTextAreaElement | null) {
   el.style.height = `${el.scrollHeight}px`;
 }
 
-export function ServiceRow({ service, knownHeaders }: { service: ServiceWithSongs; knownHeaders: string[] }) {
+// Free text, not a closed picker — a destination has to be typeable the
+// first time it's ever used, before it's been on enough Sundays to make
+// knownHeaders (which only surfaces what's already in rotation). The
+// datalist is just a suggestion list on top of that, not the only options.
+function DestinationInput({
+  linkId,
+  title,
+  destination,
+  onCommit,
+}: {
+  linkId: string;
+  title: string;
+  destination: string | null;
+  onCommit: (linkId: string, destination: string) => void;
+}) {
+  const [draft, setDraft] = useState(destination?.trim() || "Worship");
+
+  function commit() {
+    const trimmed = draft.trim();
+    onCommit(linkId, trimmed.toLowerCase() === "worship" ? "" : trimmed);
+  }
+
+  return (
+    <input
+      list="known-oos-headers"
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+      }}
+      aria-label={`Where ${title} goes on the Order of Service`}
+      title="Where this song goes when pulled into the Order of Service — type any label, or pick a recent one"
+      className="ml-auto w-32 flex-none rounded-full border border-border-strong bg-surface-sunk px-2.5 py-0.5 text-xs text-text-muted"
+    />
+  );
+}
+
+export function ServiceRow({ service }: { service: ServiceWithSongs }) {
   const [editing, setEditing] = useState(false);
   const [pending, startTransition] = useTransition();
   const [sermon, setSermon] = useState(service.sermon ?? "");
@@ -259,62 +300,17 @@ export function ServiceRow({ service, knownHeaders }: { service: ServiceWithSong
           </div>
         ) : service.songs.length ? (
           <div className="flex flex-col gap-1">
-            {service.songs.map((s) => {
-              // A song's stored destination might differ only in casing from
-              // the header's current display casing (knownHeaders keeps
-              // whichever casing was MOST RECENTLY typed, which can drift
-              // over time) — matching that case-insensitively, the same way
-              // normalizeLabel does everywhere else, means a casing drift
-              // alone can't make this look "vanished" and get dumped as an
-              // unsorted extra option below.
-              const matchedHeader = s.destination
-                ? knownHeaders.find((h) => h.toLowerCase() === s.destination!.toLowerCase())
-                : undefined;
-              const isWorship = (matchedHeader ?? s.destination ?? "worship").toLowerCase() === "worship";
-              const selectValue = isWorship ? "" : (matchedHeader ?? s.destination ?? "");
-
-              return (
-                <div key={s.linkId} className="flex flex-wrap items-baseline gap-2">
-                  <SongChip hymnNumber={s.hymnNumber} title={s.title} />
-                  {s.verses && (
-                    <span className="font-mono-tab flex-none rounded-full border border-border bg-surface-sunk px-2 py-0.5 text-xs text-text-muted">
-                      {s.verses}
-                    </span>
-                  )}
-                  <select
-                    value={selectValue}
-                    onChange={(e) => setDestination(s.linkId, e.target.value)}
-                    aria-label={`Where ${s.title} goes on the Order of Service`}
-                    title="Where this song goes when pulled into the Order of Service"
-                    className="ml-auto rounded-full border border-border-strong bg-surface-sunk px-2.5 py-0.5 text-xs text-text-muted"
-                  >
-                    {knownHeaders
-                      // A destination set from a header that's genuinely not
-                      // in knownHeaders at all anymore (not just a casing
-                      // difference) would otherwise just not appear as an
-                      // option — keep it selectable so the dropdown shows
-                      // what's actually stored instead of silently falling
-                      // back to Worship in the display. It's appended, not
-                      // sorted into position, since there's no typical-
-                      // position data for it once it's dropped out of
-                      // rotation — but that's now the genuinely-rare case
-                      // rather than the default for every casing variant.
-                      .concat(!matchedHeader && s.destination ? [s.destination] : [])
-                      .map((h) => (
-                        // Worship is the stored default for an untagged song
-                        // (a null destination), so it keeps value="" — but it
-                        // still sits wherever knownHeaders actually placed it
-                        // in the run sheet, same as every other option,
-                        // instead of being pinned to the top regardless of
-                        // where it typically falls.
-                        <option key={h} value={h.toLowerCase() === "worship" ? "" : h}>
-                          {h}
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              );
-            })}
+            {service.songs.map((s) => (
+              <div key={s.linkId} className="flex flex-wrap items-baseline gap-2">
+                <SongChip hymnNumber={s.hymnNumber} title={s.title} />
+                {s.verses && (
+                  <span className="font-mono-tab flex-none rounded-full border border-border bg-surface-sunk px-2 py-0.5 text-xs text-text-muted">
+                    {s.verses}
+                  </span>
+                )}
+                <DestinationInput linkId={s.linkId} title={s.title} destination={s.destination} onCommit={setDestination} />
+              </div>
+            ))}
           </div>
         ) : (
           <span className="text-sm text-text-faint italic">

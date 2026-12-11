@@ -23,6 +23,16 @@ export function ServiceLogList({
 
   return (
     <div>
+      {/* Shared across every row below (by id, via each input's list=) rather
+          than one per row — a <datalist> only needs to exist once on the
+          page, and an id repeated per service would be invalid HTML. Just
+          suggestions: ServiceRow's input still takes free text for anything
+          not in this list, such as a destination too new to be "known" yet. */}
+      <datalist id="known-oos-headers">
+        {knownHeaders.map((h) => (
+          <option key={h} value={h} />
+        ))}
+      </datalist>
       {/* Mobile: a stacked card per service has no columns to label, so the
           grid header below is desktop-only — this is just the sort toggle. */}
       <button
@@ -52,7 +62,7 @@ export function ServiceLogList({
       </div>
       <div className="overflow-hidden rounded-lg border border-border md:rounded-t-none md:border-t-0">
         {sorted.map((service) => (
-          <ServiceRow key={service.id} service={service} knownHeaders={knownHeaders} />
+          <ServiceRow key={service.id} service={service} />
         ))}
       </div>
     </div>
