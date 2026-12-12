@@ -147,6 +147,10 @@ export function PraiseTeamGrid({ dates, roster }: { dates: PraiseTeamDateRow[]; 
   const [newDate, setNewDate] = useState("");
   const [addPending, startAddTransition] = useTransition();
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Newest Sunday at the top — dates itself stays chronological (other
+  // consumers of getPraiseTeamDates rely on that), this just flips the
+  // order this one table renders in.
+  const displayDates = [...dates].reverse();
 
   useEffect(() => {
     if (!openAdd && !openRemove) return;
@@ -236,7 +240,7 @@ export function PraiseTeamGrid({ dates, roster }: { dates: PraiseTeamDateRow[]; 
             <div className="border-l border-border px-2.5 py-2.5">Availability</div>
           </div>
 
-          {dates.map((d) => {
+          {displayDates.map((d) => {
             const away = allPraiseTeamUnavailable(d);
             return (
               <div key={d.id} className="grid border-t border-border first:border-t-0" style={{ gridTemplateColumns: "110px 320px 200px" }}>

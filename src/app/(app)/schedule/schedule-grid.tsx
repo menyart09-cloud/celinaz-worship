@@ -121,6 +121,10 @@ export function ScheduleGrid({ dates, roster }: { dates: SoundBoothDateRow[]; ro
   const [newDate, setNewDate] = useState("");
   const [addPending, startAddTransition] = useTransition();
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Newest Sunday at the top — dates itself stays chronological (other
+  // consumers of getSoundBoothDates rely on that), this just flips the
+  // order this one table renders in.
+  const displayDates = [...dates].reverse();
 
   useEffect(() => {
     if (!openPopover) return;
@@ -198,7 +202,7 @@ export function ScheduleGrid({ dates, roster }: { dates: SoundBoothDateRow[]; ro
             <div className="border-l border-border px-2.5 py-2.5">Availability</div>
           </div>
 
-          {dates.map((d) => {
+          {displayDates.map((d) => {
             const away = allUnavailable(d);
             return (
               <div
