@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { flushSync } from "react-dom";
 import jsPDF from "jspdf";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -1187,11 +1187,27 @@ function PrintItem({ item, index, isEven }: { item: OosItemWithSongs; index: num
     headLine += ":";
   }
 
+  // One combined grid for the headline row and every song row below it,
+  // not a separate grid per row — so a long item-level note doesn't inflate
+  // the headline row's own height and leave a dead gap of empty space
+  // before the first song, just because the headline text itself is only
+  // one line. Pinning the note out of grid flow (position: absolute, still
+  // placed in column 4 via grid-column) is what actually does that: it
+  // keeps the column alignment but stops its height from being able to
+  // push anything else down at all, however many lines it runs to — a
+  // fixed row-span guess undershoots as soon as the note needs more
+  // lines than the headline/song rows naturally provide between them.
+  // Only safe when no individual song also has its own note to show in
+  // that same column; with one of those, the note stays a normal
+  // single-row cell, same as before, so the two notes can't overlap.
+  const anySongHasNotes = listSongs.some((s) => s.notes);
+  const pinItemNotes = Boolean(item.notes) && !anySongHasNotes;
+
   return (
     <div
-      className={"mb-1 flex flex-col gap-0.5 rounded-md px-3 py-2 break-inside-avoid-page " + (isEven ? "oos-print-stripe" : "")}
+      className={"mb-1 rounded-md px-3 py-2 break-inside-avoid-page " + (isEven ? "oos-print-stripe" : "")}
     >
-      <div className="oos-print-row">
+      <div className="oos-print-row" style={{ position: "relative" }}>
         {/* Black, not navy or text-accent: fixed either way so it reads the
             same regardless of the browser's dark/light setting, same
             reasoning as the stripe and header bar above it. Regular weight,
@@ -1201,10 +1217,10 @@ function PrintItem({ item, index, isEven }: { item: OosItemWithSongs; index: num
             column made the numbers balloon next to the rest of the
             (unbolded) text. Color plus the wider gap before the text is
             enough to read as its own column without it. */}
-        <p className="text-right text-lg" style={{ color: "#000000" }}>
+        <p className="text-right text-lg" style={{ color: "#000000", gridColumn: 1, gridRow: 1 }}>
           {index}.
         </p>
-        <div className="min-w-0">
+        <div className="min-w-0" style={{ gridColumn: 2, gridRow: 1 }}>
           <p className="text-lg">{headLine}</p>
           {item.detail && <p className="pl-4 text-lg before:mr-1.5 before:content-['•']">{item.detail}</p>}
         </div>
@@ -1214,7 +1230,7 @@ function PrintItem({ item, index, isEven }: { item: OosItemWithSongs; index: num
             Black, same fixed-color reasoning as the number column, not
             bold for the same Noteworthy reason. Smaller than the headline
             so it reads as its own column rather than a second headline. */}
-        <p className="min-w-0 text-[0.9375rem]" style={{ color: "#000000" }}>
+        <p className="min-w-0 text-[0.9375rem]" style={{ color: "#000000", gridColumn: 3, gridRow: 1 }}>
           {item.assignee}
         </p>
         {/* Always present so the grid's column widths stay fixed whether or
@@ -1225,38 +1241,54 @@ function PrintItem({ item, index, isEven }: { item: OosItemWithSongs; index: num
             most home printers render noticeably lighter than it looks on
             screen, which is what actually made these notes hard to read
             on paper -- smaller size (text-base vs. text-lg) carries the
-            visual hierarchy instead of a lighter color. */}
+            visual hierarchy instead of a lighter color. Explicit grid-column
+            on every cell here, not just this one, because an absolutely
+            positioned grid item (see pinItemNotes) drops out of auto-
+            placement entirely -- leaving the rest on auto would shift every
+            cell after it one slot to the left. */}
         <p
           className={"text-base " + (item.notes ? "border-l border-border pl-3" : "")}
-          style={{ color: "#000000" }}
+          style={{
+            color: "#000000",
+            gridColumn: 4,
+            gridRow: 1,
+            ...(pinItemNotes ? { position: "absolute", top: 0, left: 0 } : {}),
+          }}
         >
           {item.notes}
         </p>
+        {/* Each song its own row, same four columns as the headline so its
+            text lines up under the headline's own "what" column and its
+            note (if it has one) lines up in the same notes column -- the
+            first and third cells are just left empty. Part of the same
+            grid as the headline row above (not a separate one per song),
+            so the item's own note can span across them. The number and
+            title are separate flex children, not one run of text, so a
+            title that wraps to a second line wraps inside its own box and
+            tucks in under the title's own start instead of falling back to
+            the number's column, where it would be easy to mistake for its
+            own line. */}
+        {listSongs.map((s, i) => (
+          <Fragment key={s.linkId}>
+            <p style={{ gridColumn: 1, gridRow: i + 2 }} />
+            <p className="flex min-w-0 gap-1.5 pl-4 text-lg" style={{ gridColumn: 2, gridRow: i + 2 }}>
+              <span className="flex-none">{i + 1}.</span>
+              <span className="min-w-0">
+                {s.title} {songTag(s.hymnNumber)}
+              </span>
+            </p>
+            <p style={{ gridColumn: 3, gridRow: i + 2 }} />
+            {anySongHasNotes && (
+              <p
+                className={"text-base " + (s.notes ? "border-l border-border pl-3" : "")}
+                style={{ color: "#000000", gridColumn: 4, gridRow: i + 2 }}
+              >
+                {s.notes}
+              </p>
+            )}
+          </Fragment>
+        ))}
       </div>
-      {/* Each song its own row, same four-column grid as the headline so
-          its text lines up under the headline's own "what" column and its
-          note (if it has one) lines up in the same notes column -- the
-          first and third cells are just left empty. The number and title
-          are separate flex children, not one run of text, so a title that
-          wraps to a second line wraps inside its own box and tucks in
-          under the title's own start instead of falling back to the
-          number's column, where it would be easy to mistake for its own
-          line. */}
-      {listSongs.map((s, i) => (
-        <div key={s.linkId} className="oos-print-row">
-          <p />
-          <p className="flex min-w-0 gap-1.5 pl-4 text-lg">
-            <span className="flex-none">{i + 1}.</span>
-            <span className="min-w-0">
-              {s.title} {songTag(s.hymnNumber)}
-            </span>
-          </p>
-          <p />
-          <p className={"text-base " + (s.notes ? "border-l border-border pl-3" : "")} style={{ color: "#000000" }}>
-            {s.notes}
-          </p>
-        </div>
-      ))}
     </div>
   );
 }
