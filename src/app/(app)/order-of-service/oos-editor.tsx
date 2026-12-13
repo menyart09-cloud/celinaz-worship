@@ -1200,8 +1200,13 @@ function PrintItem({ item, index, isEven }: { item: OosItemWithSongs; index: num
   // Only safe when no individual song also has its own note to show in
   // that same column; with one of those, the note stays a normal
   // single-row cell, same as before, so the two notes can't overlap.
+  // And only when there's actually a song row below to protect from
+  // being pushed down -- with none, this item's grid is just the one
+  // headline row, so pinning leaves nothing to size that row to the
+  // note's real height, and the note spills past the item's own box
+  // into whatever renders next instead of stretching its row to fit.
   const anySongHasNotes = listSongs.some((s) => s.notes);
-  const pinItemNotes = Boolean(item.notes) && !anySongHasNotes;
+  const pinItemNotes = Boolean(item.notes) && !anySongHasNotes && listSongs.length > 0;
 
   return (
     <div
