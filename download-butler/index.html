@@ -41,7 +41,7 @@ select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--lin
 .entry:first-child{border-top:0}
 .chip{flex:none;min-width:82px;text-align:center;font-size:11.5px;font-weight:650;padding:3px 8px;border-radius:99px;background:#eee;color:#333;margin-top:2px}
 .c-Bills{background:#fde2d4;color:#7a2e0e}.c-Receipts{background:#dff3e3;color:#17502a}.c-Screenshots{background:#dde8fb;color:#1f3f7a}
-.c-Installers{background:#ece1fa;color:#4a2a7a}.c-Documents{background:#fbf0cc;color:#6b5200}.c-Images{background:#d9f2f3;color:#0f4f53}.c-Other{background:#e8e8e6;color:#444}
+.c-Installers{background:#ece1fa;color:#4a2a7a}.c-Documents{background:#fbf0cc;color:#6b5200}.c-Images{background:#d9f2f3;color:#0f4f53}.c-MP4{background:#fbdde9;color:#7a1f44}.c-MP3{background:#e3f0d2;color:#3d5a14}.c-Other{background:#e8e8e6;color:#444}
 .body{flex:1;min-width:0}
 .name{font-weight:600;overflow-wrap:anywhere}
 .meta{color:var(--mute);font-size:12.5px;overflow-wrap:anywhere}
@@ -62,7 +62,9 @@ select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--lin
  *  - never deletes: every move is a rename, undo is a rename back
  *  - log + "already seen" list live in ~/.download-butler/state.json
  * ------------------------------------------------------------------ */
-const CATS = ['Bills','Receipts','Screenshots','Installers','Documents','Images','Other'];
+const CATS = ['Bills','Receipts','Screenshots','Installers','Documents','Images','MP4','MP3','Other'];
+const MP4_EXT = new Set(['mp4']);
+const MP3_EXT = new Set(['mp3','aup','aup3']);   // audio files and Audacity projects go together
 const TEMP_EXT = new Set(['crdownload','part','download','tmp','partial','opdownload','aria2','filepart']);
 const INSTALL_EXT = new Set(['dmg','pkg','exe','msi','msix','deb','rpm','appimage','apk']);
 const IMG_EXT = new Set(['jpg','jpeg','png','gif','webp','heic','heif','svg','bmp','tif','tiff','avif']);
@@ -239,7 +241,9 @@ const aiReadable = e => { e = e.toLowerCase(); return e === 'pdf' || AI_IMG_EXT.
 function rulesClassify(name, ext) {
   const e = ext.toLowerCase(), n = name.toLowerCase();
   let category = 'Other';
-  if (INSTALL_EXT.has(e)) category = 'Installers';
+  if (MP4_EXT.has(e)) category = 'MP4';
+  else if (MP3_EXT.has(e)) category = 'MP3';
+  else if (INSTALL_EXT.has(e)) category = 'Installers';
   else if (/^(screenshot|screen shot|screen recording|cleanshot|snip)/.test(n)) category = 'Screenshots';
   else if (IMG_EXT.has(e)) category = 'Images';
   else if (DOC_EXT.has(e)) category = /invoice|bill|statement|utility|premium/.test(n) ? 'Bills' : /receipt|order[-_ ]?(confirm|#|\d)|purchase/.test(n) ? 'Receipts' : 'Documents';
@@ -286,7 +290,7 @@ async function classifyWithAI(path, name, ext, st) {
   const dm = String(r.date || '').match(/^(\d{4})-(\d{2})(-\d{2})?$/);
   const date = dm && +dm[1] >= 1990 && +dm[1] <= year + 1 && +dm[2] >= 1 && +dm[2] <= 12 ? dm[0] : '';
   return {
-    category: cat === 'Installers' ? 'Other' : cat,
+    category: ['Installers','MP4','MP3'].includes(cat) ? 'Other' : cat,
     title: clean(r.title), date,
     amount: String(r.amount || '').replace(/[^\p{L}\p{N}$€£¥.,\- ]/gu, '').trim().slice(0, 20),
     summary: String(r.summary || '').trim().slice(0, 240), via: 'ai',
@@ -327,7 +331,7 @@ async function notify(body) {
 async function processFile(item) {
   const { name, st } = item, path = DL + '/' + name, ext = extOf(name);
   let info = null;
-  if (ai.state === 'ready' && aiReadable(ext)) {
+  if (ai.state === 'ready' && aiReadable(ext) && !MP4_EXT.has(ext.toLowerCase()) && !MP3_EXT.has(ext.toLowerCase())) {
     if (Date.now() < ai.backoffUntil) return 'deferred';
     try { info = await classifyWithAI(path, name, ext, st); }
     catch (e) {
