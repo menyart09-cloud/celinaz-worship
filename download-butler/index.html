@@ -41,7 +41,7 @@ select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--lin
 .entry:first-child{border-top:0}
 .chip{flex:none;min-width:82px;text-align:center;font-size:11.5px;font-weight:650;padding:3px 8px;border-radius:99px;background:#eee;color:#333;margin-top:2px}
 .c-Bills{background:#fde2d4;color:#7a2e0e}.c-Receipts{background:#dff3e3;color:#17502a}.c-Screenshots{background:#dde8fb;color:#1f3f7a}
-.c-Installers{background:#ece1fa;color:#4a2a7a}.c-Documents{background:#fbf0cc;color:#6b5200}.c-Images{background:#d9f2f3;color:#0f4f53}.c-MP4{background:#fbdde9;color:#7a1f44}.c-MP3{background:#e3f0d2;color:#3d5a14}.c-Other{background:#e8e8e6;color:#444}
+.c-Installers{background:#ece1fa;color:#4a2a7a}.c-Documents{background:#fbf0cc;color:#6b5200}.c-Images{background:#d9f2f3;color:#0f4f53}.c-MP4{background:#fbdde9;color:#7a1f44}.c-MP3{background:#e3f0d2;color:#3d5a14}.c-Shortcuts{background:#fde9c9;color:#7a4a00}.c-Other{background:#e8e8e6;color:#444}
 .body{flex:1;min-width:0}
 .name{font-weight:600;overflow-wrap:anywhere}
 .meta{color:var(--mute);font-size:12.5px;overflow-wrap:anywhere}
@@ -62,7 +62,9 @@ select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--lin
  *  - never deletes: every move is a rename, undo is a rename back
  *  - log + "already seen" list live in ~/.download-butler/state.json
  * ------------------------------------------------------------------ */
-const CATS = ['Bills','Receipts','Screenshots','Installers','Documents','Images','MP4','MP3','Other'];
+const CATS = ['Bills','Receipts','Screenshots','Installers','Documents','Images','MP4','MP3','Shortcuts','Other'];
+const SHORTCUT_EXT = new Set(['shortcut']);   // Apple Shortcuts
+const TYPE_CATS = ['MP4','MP3','Installers','Shortcuts'];   // filed by file type alone, never sent to Claude
 const MP4_EXT = new Set(['mp4']);
 const MP3_EXT = new Set(['mp3','m4a','aup','aup3']);   // audio files and Audacity projects go together
 const TEMP_EXT = new Set(['crdownload','part','download','tmp','partial','opdownload','aria2','filepart']);
@@ -244,6 +246,7 @@ function rulesClassify(name, ext) {
   let category = 'Other';
   if (MP4_EXT.has(e)) category = 'MP4';
   else if (MP3_EXT.has(e)) category = 'MP3';
+  else if (SHORTCUT_EXT.has(e)) category = 'Shortcuts';
   else if (INSTALL_EXT.has(e)) category = 'Installers';
   else if (/^(screenshot|screen shot|screen recording|cleanshot|snip)/.test(n)) category = 'Screenshots';
   else if (IMG_EXT.has(e)) category = 'Images';
@@ -291,7 +294,7 @@ async function classifyWithAI(path, name, ext, st) {
   const dm = String(r.date || '').match(/^(\d{4})-(\d{2})(-\d{2})?$/);
   const date = dm && +dm[1] >= 1990 && +dm[1] <= year + 1 && +dm[2] >= 1 && +dm[2] <= 12 ? dm[0] : '';
   return {
-    category: ['Installers','MP4','MP3'].includes(cat) ? 'Other' : cat,
+    category: TYPE_CATS.includes(cat) ? 'Other' : cat,
     title: clean(r.title), date,
     amount: String(r.amount || '').replace(/[^\p{L}\p{N}$€£¥.,\- ]/gu, '').trim().slice(0, 20),
     summary: String(r.summary || '').trim().slice(0, 240), via: 'ai',
@@ -332,7 +335,7 @@ async function notify(body) {
 async function processFile(item) {
   const { name, st } = item, path = DL + '/' + name, ext = extOf(name);
   let info = null;
-  if (ai.state === 'ready' && aiReadable(ext) && !MP4_EXT.has(ext.toLowerCase()) && !MP3_EXT.has(ext.toLowerCase())) {
+  if (ai.state === 'ready' && aiReadable(ext) && !TYPE_CATS.includes(rulesClassify(name, ext).category)) {
     if (Date.now() < ai.backoffUntil) return 'deferred';
     try { info = await classifyWithAI(path, name, ext, st); }
     catch (e) {
@@ -412,7 +415,7 @@ async function reorganize() {
         const ext = extOf(e.name);
         if (TEMP_EXT.has(ext.toLowerCase())) continue;
         const target = rulesClassify(e.name, ext).category;
-        if (!['MP4', 'MP3', 'Installers'].includes(target) || target === cat) continue;   // only type-based rules; Claude's filings stay put
+        if (!TYPE_CATS.includes(target) || target === cat) continue;   // only type-based rules; Claude's filings stay put
         try {
           const from = dir + '/' + e.name, tdir = DL + '/' + target;
           await desktop.fs.mkdir(tdir, { recursive: true });
@@ -548,7 +551,7 @@ function viewMain() {
     h('span', {}, '·'), h('span', {}, h('b', {}, filed.filter(x => x.status === 'filed').length), ' filed in total'));
   const notes = [];
   if (confirmReorg) notes.push(h('div', { class: 'card' }, h('h2', {}, 'Reorganize everything?'),
-    h('p', {}, 'Butler will go back through Bills, Receipts, Screenshots, Installers, Documents, Images, MP4, MP3 and Other and re-apply its current rules: .mp4 files go to MP4, .mp3, .m4a, .aup and .aup3 to MP3, installers to Installers. Names stay as they are, and files Claude already named and filed are left where they are. Nothing is deleted, and every move gets its own Undo.'),
+    h('p', {}, 'Butler will go back through Bills, Receipts, Screenshots, Installers, Documents, Images, MP4, MP3, Shortcuts and Other and re-apply its current rules: .mp4 files go to MP4, .mp3, .m4a, .aup and .aup3 to MP3, installers to Installers, .shortcut files to Shortcuts. Names stay as they are, and files Claude already named and filed are left where they are. Nothing is deleted, and every move gets its own Undo.'),
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: reorganize }, 'Reorganize now'), h('button', { onclick: () => { confirmReorg = false; render(); } }, 'Cancel'))));
   if (reorgNote) notes.push(h('div', { class: 'bar' }, h('b', {}, reorgNote)));
   if (lastResult) notes.push(h('div', { class: 'bar' }, `Last check ${fmtTime(lastScan)}: ${lastResult}`));
