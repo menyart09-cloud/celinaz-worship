@@ -64,7 +64,7 @@ select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--lin
  * ------------------------------------------------------------------ */
 const CATS = ['Bills','Receipts','Screenshots','Installers','Documents','Images','MP4','MP3','Other'];
 const MP4_EXT = new Set(['mp4']);
-const MP3_EXT = new Set(['mp3','aup','aup3']);   // audio files and Audacity projects go together
+const MP3_EXT = new Set(['mp3','m4a','aup','aup3']);   // audio files and Audacity projects go together
 const TEMP_EXT = new Set(['crdownload','part','download','tmp','partial','opdownload','aria2','filepart']);
 const INSTALL_EXT = new Set(['dmg','pkg','exe','msi','msix','deb','rpm','appimage','apk']);
 const IMG_EXT = new Set(['jpg','jpeg','png','gif','webp','heic','heif','svg','bmp','tif','tiff','avif']);
@@ -548,7 +548,7 @@ function viewMain() {
     h('span', {}, '·'), h('span', {}, h('b', {}, filed.filter(x => x.status === 'filed').length), ' filed in total'));
   const notes = [];
   if (confirmReorg) notes.push(h('div', { class: 'card' }, h('h2', {}, 'Reorganize everything?'),
-    h('p', {}, 'Butler will go back through Bills, Receipts, Screenshots, Installers, Documents, Images, MP4, MP3 and Other and re-apply its current rules: .mp4 files go to MP4, .mp3, .aup and .aup3 to MP3, installers to Installers. Names stay as they are, and files Claude already named and filed are left where they are. Nothing is deleted, and every move gets its own Undo.'),
+    h('p', {}, 'Butler will go back through Bills, Receipts, Screenshots, Installers, Documents, Images, MP4, MP3 and Other and re-apply its current rules: .mp4 files go to MP4, .mp3, .m4a, .aup and .aup3 to MP3, installers to Installers. Names stay as they are, and files Claude already named and filed are left where they are. Nothing is deleted, and every move gets its own Undo.'),
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: reorganize }, 'Reorganize now'), h('button', { onclick: () => { confirmReorg = false; render(); } }, 'Cancel'))));
   if (reorgNote) notes.push(h('div', { class: 'bar' }, h('b', {}, reorgNote)));
   if (lastResult) notes.push(h('div', { class: 'bar' }, `Last check ${fmtTime(lastScan)}: ${lastResult}`));
