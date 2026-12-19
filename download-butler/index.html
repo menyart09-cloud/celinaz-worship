@@ -93,6 +93,7 @@ let desktop, sample, HOME, DL, STATE_DIR, STATE_FILE;
 let S = { v: 1, baselined: false, paused: false, intervalMin: 3, seen: {}, log: [] };
 let perms = {};
 let view = 'loading';           // loading | install | blocked | setup | baseline | main
+let lastResult = '';
 let busy = false, lastScan = 0, nextAt = 0, lastError = '';
 let ai = { state: 'unknown', images: false, backoffUntil: 0, message: '' };
 const attempts = {};            // filename -> failed AI attempts this session
@@ -374,9 +375,12 @@ async function scan() {
   busy = true; lastError = ''; render(); updateTray();
   try {
     const all = await listCandidates();
-    const queue = all.filter(i => S.seen[i.name] !== i.sig && Date.now() - i.st.mtimeMs > SETTLE_MS);
+    const fresh = all.filter(i => S.seen[i.name] !== i.sig);
+    const queue = fresh.filter(i => Date.now() - i.st.mtimeMs > SETTLE_MS);
+    const settling = fresh.length - queue.length;
+    let filedN = 0;
     for (const item of queue) {
-      try { await processFile(item); }
+      try { if ((await processFile(item)) === 'filed') filedN++; }
       catch (e) {
         S.seen[item.name] = item.sig;
         S.log.unshift({ id: String(Date.now()) + Math.random(), t: Date.now(), status: 'failed', from: item.name, fromPath: DL + '/' + item.name, error: errMsg(e) });
@@ -386,6 +390,9 @@ async function scan() {
       render();
     }
     await save();
+    lastResult = (filedN ? `Filed ${filedN} new file${filedN > 1 ? 's' : ''}. ` : 'Nothing new to file. ')
+      + (settling ? `${settling} file${settling > 1 ? 's are' : ' is'} still downloading and will be picked up shortly. ` : '')
+      + `Looked at ${all.length} file${all.length === 1 ? '' : 's'} in Downloads.`;
   } catch (e) { lastError = 'Could not check Downloads: ' + errMsg(e); }
   busy = false; lastScan = Date.now(); nextAt = lastScan + S.intervalMin * 60e3;
   render(); updateTray();
@@ -497,7 +504,7 @@ function viewMain() {
   const state = S.paused ? 'paused' : busy ? 'busy' : '';
   const pill = h('span', { class: 'pill' }, h('span', { class: 'dot ' + state }), statusText());
   const head = header(h('div', { class: 'row' }, pill,
-    h('button', { disabled: busy, onclick: () => { nextAt = 0; scan(); } }, 'Check now'),
+    h('button', { disabled: busy, onclick: () => { nextAt = 0; scan(); } }, busy ? 'Checking…' : 'Check now'),
     h('button', { onclick: togglePause }, S.paused ? 'Resume' : 'Pause')));
   const sel = h('select', { onchange: ev => { S.intervalMin = +ev.target.value; nextAt = (lastScan || Date.now()) + S.intervalMin * 60e3; save(); } },
     [1, 3, 5, 10, 30].map(m => h('option', { value: m, selected: m === S.intervalMin }, m === 1 ? 'every minute' : `every ${m} minutes`)));
@@ -505,6 +512,7 @@ function viewMain() {
     h('span', {}, '·'), h('span', {}, h('b', {}, todayN), ' filed today'),
     h('span', {}, '·'), h('span', {}, h('b', {}, filed.filter(x => x.status === 'filed').length), ' filed in total'));
   const notes = [];
+  if (lastResult) notes.push(h('div', { class: 'bar' }, `Last check ${fmtTime(lastScan)}: ${lastResult}`));
   if (ai.state === 'off' || (ai.state === 'ready' && Date.now() < ai.backoffUntil))
     notes.push(h('div', { class: 'notice' }, h('span', {}, ai.message || 'Files are being sorted by type and name only.'),
       ai.state === 'off' ? h('button', { class: 'sm', onclick: enableAI }, 'Allow Claude') : null));
