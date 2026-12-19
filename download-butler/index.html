@@ -93,7 +93,7 @@ let desktop, sample, HOME, DL, STATE_DIR, STATE_FILE;
 let S = { v: 1, baselined: false, paused: false, intervalMin: 3, seen: {}, log: [] };
 let perms = {};
 let view = 'loading';           // loading | install | blocked | setup | baseline | main
-let lastResult = '';
+let lastResult = '', reorgNote = '', confirmReorg = false;
 let busy = false, lastScan = 0, nextAt = 0, lastError = '';
 let ai = { state: 'unknown', images: false, backoffUntil: 0, message: '' };
 const attempts = {};            // filename -> failed AI attempts this session
@@ -397,6 +397,40 @@ async function scan() {
   busy = false; lastScan = Date.now(); nextAt = lastScan + S.intervalMin * 60e3;
   render(); updateTray();
 }
+async function reorganize() {
+  if (busy || view !== 'main') return;
+  confirmReorg = false; busy = true; lastError = ''; render(); updateTray();
+  const counts = {}; let total = 0, failed = 0;
+  try {
+    for (const cat of CATS) {
+      const dir = DL + '/' + cat;
+      if (!(await desktop.fs.exists(dir))) continue;
+      let ents = [];
+      try { ents = await desktop.fs.readdir(dir); } catch { continue; }
+      for (const e of ents) {
+        if (!e.isFile || e.isSymbolicLink || e.name.startsWith('.')) continue;
+        const ext = extOf(e.name);
+        if (TEMP_EXT.has(ext.toLowerCase())) continue;
+        const target = rulesClassify(e.name, ext).category;
+        if (!['MP4', 'MP3', 'Installers'].includes(target) || target === cat) continue;   // only type-based rules; Claude's filings stay put
+        try {
+          const from = dir + '/' + e.name, tdir = DL + '/' + target;
+          await desktop.fs.mkdir(tdir, { recursive: true });
+          const dest = await uniquePath(tdir, stemOf(e.name), ext);
+          await desktop.fs.rename(from, dest.path);
+          S.log.unshift({ id: String(Date.now()) + Math.random(), t: Date.now(), status: 'filed', from: e.name, fromPath: from, to: dest.name, toPath: dest.path, category: target, amount: '', summary: `Re-sorted from ${cat}`, via: 'rules' });
+          counts[target] = (counts[target] || 0) + 1; total++;
+        } catch (err) { failed++; lastError = `Could not move ${e.name}: ${errMsg(err)}`; }
+      }
+      await save(); render();
+    }
+    reorgNote = total ? `Reorganized: moved ${total} file${total > 1 ? 's' : ''} (${Object.entries(counts).map(([k, v]) => `${v} to ${k}`).join(', ')}).` : 'Reorganized: everything was already in the right folder.';
+    if (failed) reorgNote += ` ${failed} could not be moved.`;
+    notify(reorgNote);
+  } catch (e) { lastError = 'Reorganize failed: ' + errMsg(e); }
+  busy = false; render(); updateTray();
+  nextAt = 0; scan();       // also pick up anything new in the main Downloads folder
+}
 function tick() {
   if (view !== 'main') return;
   if (!S.paused && !busy && Date.now() >= nextAt) scan(); else { render(); }
@@ -505,6 +539,7 @@ function viewMain() {
   const pill = h('span', { class: 'pill' }, h('span', { class: 'dot ' + state }), statusText());
   const head = header(h('div', { class: 'row' }, pill,
     h('button', { disabled: busy, onclick: () => { nextAt = 0; scan(); } }, busy ? 'Checking…' : 'Check now'),
+    h('button', { disabled: busy, onclick: () => { confirmReorg = true; render(); } }, 'Reorganize everything'),
     h('button', { onclick: togglePause }, S.paused ? 'Resume' : 'Pause')));
   const sel = h('select', { onchange: ev => { S.intervalMin = +ev.target.value; nextAt = (lastScan || Date.now()) + S.intervalMin * 60e3; save(); } },
     [1, 3, 5, 10, 30].map(m => h('option', { value: m, selected: m === S.intervalMin }, m === 1 ? 'every minute' : `every ${m} minutes`)));
@@ -512,6 +547,10 @@ function viewMain() {
     h('span', {}, '·'), h('span', {}, h('b', {}, todayN), ' filed today'),
     h('span', {}, '·'), h('span', {}, h('b', {}, filed.filter(x => x.status === 'filed').length), ' filed in total'));
   const notes = [];
+  if (confirmReorg) notes.push(h('div', { class: 'card' }, h('h2', {}, 'Reorganize everything?'),
+    h('p', {}, 'Butler will go back through Bills, Receipts, Screenshots, Installers, Documents, Images, MP4, MP3 and Other and re-apply its current rules: .mp4 files go to MP4, .mp3, .aup and .aup3 to MP3, installers to Installers. Names stay as they are, and files Claude already named and filed are left where they are. Nothing is deleted, and every move gets its own Undo.'),
+    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: reorganize }, 'Reorganize now'), h('button', { onclick: () => { confirmReorg = false; render(); } }, 'Cancel'))));
+  if (reorgNote) notes.push(h('div', { class: 'bar' }, h('b', {}, reorgNote)));
   if (lastResult) notes.push(h('div', { class: 'bar' }, `Last check ${fmtTime(lastScan)}: ${lastResult}`));
   if (ai.state === 'off' || (ai.state === 'ready' && Date.now() < ai.backoffUntil))
     notes.push(h('div', { class: 'notice' }, h('span', {}, ai.message || 'Files are being sorted by type and name only.'),
