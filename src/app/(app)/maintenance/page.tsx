@@ -31,6 +31,20 @@ export default async function MaintenancePage() {
       </div>
 
       <div className="mt-4 rounded-xl border border-border bg-surface p-5 shadow-sm">
+        <h3 className="text-sm font-bold">Import: Spring 2027 Sermon Schedule</h3>
+        <p className="mt-1 text-sm text-text-muted">
+          One-time import of the 16 Sundays from the printed &quot;Grace That Changes Us&quot;
+          planning sheet into the Service Log.
+        </p>
+        <a
+          href="/import-2027-sermons"
+          className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-accent bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-strong md:inline-flex md:w-auto"
+        >
+          Go to Import
+        </a>
+      </div>
+
+      <div className="mt-4 rounded-xl border border-border bg-surface p-5 shadow-sm">
         <h3 className="text-sm font-bold">Change Password</h3>
         <p className="mt-1 text-sm text-text-muted">
           Change the password you sign in with. Being signed in here is enough — no need to
