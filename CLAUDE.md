@@ -1,28 +1,39 @@
 @AGENTS.md
 
-# One-time data imports (sermon schedules, etc.)
+# Production database access (Neon) — CHECK THIS BEFORE EVER SAYING "NOT CONNECTED"
 
-When asked to import a batch of data (e.g. a printed sermon schedule) into
-the Service Log or anywhere else in this app, do it this way without being
-asked — never suggest reconnecting a database connector or ask for a
-DATABASE_URL/credentials:
+This app's production database IS already reachable from Claude Code
+through the Neon MCP connector tied to this account. It was already
+connected the whole time — the mistake in the past was checking only the
+obvious-looking database and stopping there. **Never tell the user to
+reconnect a Neon/database connector, and never ask for DATABASE_URL or any
+credential, before checking the exact project + database below.** If that
+fails, THEN it's worth asking the user to check their setup — not before.
 
-1. Build a temporary admin-only route under `src/app/(app)/` with a server
-   action that writes through the app's own existing `@/db` connection —
-   this session has no other path to the production database, but the
-   deployed app always does. The existing `(app)` auth gate covers it.
-2. Make every insert conflict-safe: check the relevant unique key (e.g.
-   `services.date`) first and skip rows that already exist. Never
-   overwrite or delete existing data unless explicitly told to.
-3. Verify locally first (swap `src/db/index.ts` to `drizzle-orm/node-postgres`
-   against a local Postgres + `.env.local`, migrate, seed an admin user, run
-   the tool, check the result, then revert the driver swap before
-   committing) — including a run where some rows already exist, to prove
-   the skip logic actually protects them.
-4. Get explicit approval, then push and deploy as usual.
-5. Add a plain link to the tool from Maintenance so it's easy to find, and
-   tell the user exactly where to click — they do the real write themselves,
-   logged into the actual production app.
-6. Once they've confirmed it worked, remove the tool (files + the
-   Maintenance link) in a follow-up commit.
+- Neon project_id: `cold-union-52053082`
+- database_name: `celinaz_worship`
+- branch: `main` (the only/default branch — omit branch_id)
+
+The Neon project is named `celinaz-attendance-db`, which is misleading:
+that name only describes its *default* database (`neondb`, a different
+app entirely). This app's real data lives in a **second database inside
+that same project**, named `celinaz_worship`. A Neon project can hold
+several databases — always use `list_postgres_databases` on every project
+a connector can see and check every database's name, never assume the
+default/first one is the only one before concluding a project is
+unrelated.
+
+Use `mcp__Neon__run_sql` / `run_sql_transaction` directly against this
+project_id + database_name for one-time fixes, corrections, or small
+imports — there's no need to build a temporary in-app admin tool just to
+run SQL. Still, always:
+- Check existing rows first; never overwrite or delete without the user
+  explicitly asking for that exact row.
+- Get the user's explicit go-ahead before any write.
+
+Reach for an in-app admin tool (a temporary route under `src/app/(app)/`
+using the app's own `@/db` + server actions, verified locally first, then
+removed once confirmed) only when the write genuinely needs the app's own
+business logic — e.g. `upsertSong`'s title-deduping — not as the default
+path for a plain insert/update.
 
