@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useMemo, useState, useSyncExternalStore } from "react";
 import { ServiceRow } from "./service-row";
 import type { ServiceWithSongs } from "@/lib/queries";
 
@@ -24,6 +24,48 @@ function groupByMonth(sorted: ServiceWithSongs[]) {
     else groups.push({ key, label: monthLabel(key), services: [service] });
   }
   return groups;
+}
+
+// Which months are open is a per-viewer convenience, not real data — so it
+// belongs in the browser, not the database. Without this, every reload
+// reset back to "only the newest month open," which looked from the
+// outside like the list was collapsing itself back up on its own.
+//
+// A plain useState seeded from localStorage in an effect doesn't work
+// cleanly here: writing to storage is the thing that's supposed to make
+// the UI update, but a same-tab localStorage write fires no event, so
+// nothing would ever notice. useSyncExternalStore (same pattern NavPills
+// already uses for sessionStorage) solves both problems: its server
+// snapshot stays null so hydration never mismatches, and the listener set
+// below gives it something to resubscribe to the instant a toggle writes.
+const OPEN_MONTHS_STORAGE_KEY = "celinaz-service-log-open-months";
+const openMonthsListeners = new Set<() => void>();
+
+function subscribeOpenMonths(listener: () => void) {
+  openMonthsListeners.add(listener);
+  return () => openMonthsListeners.delete(listener);
+}
+
+function getStoredOpenMonths() {
+  try {
+    return localStorage.getItem(OPEN_MONTHS_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function getServerOpenMonths() {
+  return null;
+}
+
+function writeOpenMonths(keys: Set<string>) {
+  try {
+    localStorage.setItem(OPEN_MONTHS_STORAGE_KEY, JSON.stringify(Array.from(keys)));
+  } catch {
+    // Private browsing, blocked storage — losing the saved state is fine,
+    // breaking the page isn't.
+  }
+  openMonthsListeners.forEach((listener) => listener());
 }
 
 export function ServiceLogList({
@@ -52,30 +94,37 @@ export function ServiceLogList({
     return distinct.sort((a, b) => (a < b ? 1 : -1)).slice(0, 5);
   }, [servicesList]);
 
-  // Only the newest month starts open; everything else starts collapsed.
-  // Nothing beyond that happens automatically — "past 5 months" below is a
-  // bulk toggle the user triggers themselves, not a default this list
-  // decides on its own.
-  const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set(recentFiveKeys.slice(0, 1)));
+  const storedRaw = useSyncExternalStore(subscribeOpenMonths, getStoredOpenMonths, getServerOpenMonths);
+
+  // Only the newest month starts open; everything else starts collapsed —
+  // that default only applies the very first time, before anything's ever
+  // been saved. Once a visitor has toggled anything, their own choice wins.
+  const openKeys = useMemo(() => {
+    if (storedRaw) {
+      try {
+        const saved = JSON.parse(storedRaw);
+        if (Array.isArray(saved)) return new Set<string>(saved);
+      } catch {
+        // Corrupted JSON — fall through to the default below.
+      }
+    }
+    return new Set(recentFiveKeys.slice(0, 1));
+  }, [storedRaw, recentFiveKeys]);
 
   function toggle(key: string) {
-    setOpenKeys((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+    const next = new Set(openKeys);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    writeOpenMonths(next);
   }
 
   const allFiveOpen = recentFiveKeys.length > 0 && recentFiveKeys.every((k) => openKeys.has(k));
 
   function togglePastFive() {
-    setOpenKeys((prev) => {
-      const next = new Set(prev);
-      if (allFiveOpen) recentFiveKeys.forEach((k) => next.delete(k));
-      else recentFiveKeys.forEach((k) => next.add(k));
-      return next;
-    });
+    const next = new Set(openKeys);
+    if (allFiveOpen) recentFiveKeys.forEach((k) => next.delete(k));
+    else recentFiveKeys.forEach((k) => next.add(k));
+    writeOpenMonths(next);
   }
 
   return (
