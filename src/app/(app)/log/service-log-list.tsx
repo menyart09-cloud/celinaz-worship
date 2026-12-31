@@ -2,6 +2,7 @@
 
 import { Fragment, useMemo, useState, useSyncExternalStore } from "react";
 import { ServiceRow } from "./service-row";
+import { monthsAgoIso } from "@/lib/dates";
 import type { ServiceWithSongs } from "@/lib/queries";
 
 function monthKey(date: string) {
@@ -87,12 +88,12 @@ export function ServiceLogList({
 
   const groups = useMemo(() => groupByMonth(sorted), [sorted]);
 
-  // The 5 chronologically most recent months — independent of sortDir, so
-  // flipping the date sort never changes which 5 real months this means.
-  const recentFiveKeys = useMemo(() => {
-    const distinct = Array.from(new Set(servicesList.map((s) => monthKey(s.date))));
-    return distinct.sort((a, b) => (a < b ? 1 : -1)).slice(0, 5);
-  }, [servicesList]);
+  // The current real-world month and the 4 before it — anchored to today,
+  // not to whatever the data's own latest row happens to be. Services for
+  // upcoming Sundays get created ahead of time, so "the 5 most recent
+  // months with data" could mean months that haven't happened yet; this
+  // never includes a month before it's actually underway.
+  const recentFiveKeys = useMemo(() => [0, 1, 2, 3, 4].map((i) => monthKey(monthsAgoIso(i))), []);
 
   const storedRaw = useSyncExternalStore(subscribeOpenMonths, getStoredOpenMonths, getServerOpenMonths);
 
