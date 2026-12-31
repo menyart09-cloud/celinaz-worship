@@ -1,8 +1,30 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { ServiceRow } from "./service-row";
 import type { ServiceWithSongs } from "@/lib/queries";
+
+function monthKey(date: string) {
+  return date.slice(0, 7); // "2026-11"
+}
+
+function monthLabel(key: string) {
+  const [y, m] = key.split("-").map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+}
+
+// Services are already date-sorted going in, so consecutive same-month rows
+// always land in one group — no need to sort by month separately.
+function groupByMonth(sorted: ServiceWithSongs[]) {
+  const groups: { key: string; label: string; services: ServiceWithSongs[] }[] = [];
+  for (const service of sorted) {
+    const key = monthKey(service.date);
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) last.services.push(service);
+    else groups.push({ key, label: monthLabel(key), services: [service] });
+  }
+  return groups;
+}
 
 export function ServiceLogList({
   servicesList,
@@ -20,6 +42,41 @@ export function ServiceLogList({
         .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) * sortDir),
     [servicesList, sortDir],
   );
+
+  const groups = useMemo(() => groupByMonth(sorted), [sorted]);
+
+  // The 5 chronologically most recent months — independent of sortDir, so
+  // flipping the date sort never changes which 5 real months this means.
+  const recentFiveKeys = useMemo(() => {
+    const distinct = Array.from(new Set(servicesList.map((s) => monthKey(s.date))));
+    return distinct.sort((a, b) => (a < b ? 1 : -1)).slice(0, 5);
+  }, [servicesList]);
+
+  // Only the newest month starts open; everything else starts collapsed.
+  // Nothing beyond that happens automatically — "past 5 months" below is a
+  // bulk toggle the user triggers themselves, not a default this list
+  // decides on its own.
+  const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set(recentFiveKeys.slice(0, 1)));
+
+  function toggle(key: string) {
+    setOpenKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  const allFiveOpen = recentFiveKeys.length > 0 && recentFiveKeys.every((k) => openKeys.has(k));
+
+  function togglePastFive() {
+    setOpenKeys((prev) => {
+      const next = new Set(prev);
+      if (allFiveOpen) recentFiveKeys.forEach((k) => next.delete(k));
+      else recentFiveKeys.forEach((k) => next.add(k));
+      return next;
+    });
+  }
 
   return (
     <div>
@@ -44,6 +101,16 @@ export function ServiceLogList({
         <span className={sortDir === 1 ? "text-accent" : "text-accent rotate-180"}>▲</span>
       </button>
 
+      {recentFiveKeys.length > 0 && (
+        <button
+          type="button"
+          onClick={togglePastFive}
+          className="mb-2 flex items-center gap-1 rounded-full border border-border-strong bg-surface px-3 py-1.5 text-xs font-bold tracking-wide text-text-muted uppercase hover:bg-surface-alt"
+        >
+          {allFiveOpen ? "Collapse" : "Expand"} past 5 months
+        </button>
+      )}
+
       <div
         className="sticky z-20 hidden grid-cols-[180px_100px_minmax(0,1.15fr)_minmax(0,1.5fr)] rounded-t-lg border border-border bg-surface-sunk text-xs font-bold tracking-wide text-text-muted uppercase md:grid"
         style={{ top: "var(--app-header-height, 92px)" }}
@@ -60,10 +127,61 @@ export function ServiceLogList({
         <div className="border-l border-border p-2.5">Sermon &amp; Scripture</div>
         <div className="border-l border-border p-2.5">Setlist</div>
       </div>
+
       <div className="overflow-hidden rounded-lg border border-border md:rounded-t-none md:border-t-0">
-        {sorted.map((service) => (
-          <ServiceRow key={service.id} service={service} />
-        ))}
+        {groups.map((group) => {
+          const open = openKeys.has(group.key);
+          const chronological = group.services.slice().sort((a, b) => (a.date < b.date ? -1 : 1));
+          const withNotes = chronological.filter((s) => s.personalNote);
+
+          return (
+            <Fragment key={group.key}>
+              <button
+                type="button"
+                onClick={() => toggle(group.key)}
+                className="flex w-full flex-col gap-1 border-t border-border bg-surface-sunk text-left first:border-t-0 hover:bg-surface-alt md:grid md:grid-cols-[180px_minmax(0,1fr)] md:items-stretch md:gap-0"
+              >
+                <div
+                  className={
+                    "px-3 pt-2.5 text-xs text-text-muted md:border-r md:border-border md:p-2.5 " +
+                    (withNotes.length === 0 ? "hidden md:block" : "")
+                  }
+                >
+                  {withNotes.length === 0 ? (
+                    <span className="text-text-faint">—</span>
+                  ) : (
+                    <div className="flex flex-col gap-1">
+                      {withNotes.slice(0, 2).map((s) => (
+                        <div key={s.id} className="flex min-w-0 items-start gap-1">
+                          <span className="flex-none">✎</span>
+                          <span className="min-w-0 truncate">{s.personalNote}</span>
+                        </div>
+                      ))}
+                      {withNotes.length > 2 && (
+                        <span className="text-text-faint">+{withNotes.length - 2} more</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <div className="flex flex-col gap-1 px-3 pb-2.5 md:p-2.5">
+                  <div className="flex items-center gap-2 text-sm font-bold">
+                    <span className={"text-accent transition-transform " + (open ? "rotate-90" : "")}>▸</span>
+                    {group.label}
+                    <span className="font-normal text-text-faint">
+                      ({group.services.length} {group.services.length === 1 ? "service" : "services"})
+                    </span>
+                  </div>
+                  {!open && (
+                    <p className="truncate pl-5 text-xs text-text-muted">
+                      {chronological.map((s) => s.sermon || "—").join(" · ")}
+                    </p>
+                  )}
+                </div>
+              </button>
+              {open && group.services.map((service) => <ServiceRow key={service.id} service={service} />)}
+            </Fragment>
+          );
+        })}
       </div>
     </div>
   );
